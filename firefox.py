@@ -9,167 +9,160 @@ import hashlib
 
 logger = logging.getLogger(__name__)
 
-
 class FirefoxDatabase:
 
     def __init__(self):
-        #   Results order
         self.order = None
-
-        #   Results number
         self.limit = None
-        
-        #   Type order (bookmarks vs history)
         self.type_order = "bookmarks_first"
 
-        #   Set database location
-        db_location = self.searchPlaces()
-        favicons_location = db_location.replace('places.sqlite', 'favicons.sqlite') if db_location else None
+        self.db_location = self.searchPlaces()
+        self.favicons_location = self.db_location.replace('places.sqlite', 'favicons.sqlite') if self.db_location else None
 
-        #   Temporary files
-        temporary_db_location = tempfile.mktemp()
-        self.temporary_favicons_location = tempfile.mktemp() if favicons_location else None
+        self.temporary_db_location = tempfile.mktemp()
+        self.temporary_favicons_location = tempfile.mktemp() if self.favicons_location else None
         
-        if db_location:
-            shutil.copyfile(db_location, temporary_db_location)
-        if favicons_location and os.path.exists(favicons_location):
-            shutil.copyfile(favicons_location, self.temporary_favicons_location)
-
-        #   Open Firefox databases
-        self.conn = sqlite3.connect(temporary_db_location)
+        # Copy databases once when Ulauncher starts (original behavior)
+        if self.db_location and os.path.exists(self.db_location):
+            shutil.copyfile(self.db_location, self.temporary_db_location)
+        if self.favicons_location and os.path.exists(self.favicons_location):
+            shutil.copyfile(self.favicons_location, self.temporary_favicons_location)
+            
+        self.conn = sqlite3.connect(self.temporary_db_location)
         if self.temporary_favicons_location and os.path.exists(self.temporary_favicons_location):
             self.conn.execute(f"ATTACH DATABASE '{self.temporary_favicons_location}' AS favicons")
-
-        #   External functions
-        self.conn.create_function("hostname", 1, self.__getHostname)
-        
-        #   Cache dir for favicons
+            
         self.icon_cache_dir = os.path.join(tempfile.gettempdir(), 'ulauncher_ff_favicons')
         os.makedirs(self.icon_cache_dir, exist_ok=True)
 
     def searchPlaces(self):
-        #   Firefox folder path
         firefox_path = os.path.join(os.environ["HOME"], ".mozilla/firefox/")
         if not os.path.exists(firefox_path):
-            firefox_path = os.path.join(
-                os.environ["HOME"], "snap/firefox/common/.mozilla/firefox/"
-            )
+            firefox_path = os.path.join(os.environ["HOME"], "snap/firefox/common/.mozilla/firefox/")
 
-        #   Firefox profiles configuration file path
         conf_path = os.path.join(firefox_path, "profiles.ini")
+        if not os.path.exists(conf_path): return None
 
-        # Debug
-        logger.debug("Config path %s" % conf_path)
-        if not os.path.exists(conf_path):
-            logger.error("Firefox profiles.ini not found")
-            return None
-
-        #   Profile config parse
         profile = configparser.RawConfigParser()
         profile.read(conf_path)
-        prof_path = profile.get("Profile0", "Path")
-
-        #   Sqlite db directory path
-        sql_path = os.path.join(firefox_path, prof_path)
-        sql_path = os.path.join(sql_path, "places.sqlite")
-
-        # Debug
-        logger.debug("Sql path %s" % sql_path)
-        if not os.path.exists(sql_path):
-            logger.error("Firefox places.sqlite not found")
+        try:
+            prof_path = profile.get("Profile0", "Path")
+        except:
             return None
 
-        return sql_path
-
-    #   Get hostname from url
-    def __getHostname(self, string):
-        return urllib.parse.urlsplit(string).netloc
+        sql_path = os.path.join(firefox_path, prof_path, "places.sqlite")
+        return sql_path if os.path.exists(sql_path) else None
 
     def search(self, query_str):
+        if not self.conn:
+            return []
 
-        #   Search subquery
-        terms = query_str.split(" ")
+        # Parameterized query construction to prevent SQL Injection
+        terms = [t for t in query_str.split(" ") if t]
         term_where = []
+        params = []
+        
         for term in terms:
-            term_where.append(
-                f'((url LIKE "%{term}%") OR (moz_bookmarks.title LIKE "%{term}%") OR (moz_places.title LIKE "%{term}%"))'
-            )
+            term_where.append('((moz_places.url LIKE ?) OR (moz_bookmarks.title LIKE ?) OR (moz_places.title LIKE ?))')
+            like_term = f'%{term}%'
+            params.extend([like_term, like_term, like_term])
 
-        where = " AND ".join(term_where) if term_where and terms[0] != "" else "1=1"
+        where = " AND ".join(term_where) if term_where else "1=1"
 
-        #    Order subquery
         order_by_dict = {
-            "frequency": "frecency", # Fix frecency typo if present, but wait, the manifest says 'frecency' for value.
+            "frequency": "frecency",
             "frecency": "frecency",
             "visit": "visit_count",
             "recent": "last_visit_date",
         }
-        order_by = order_by_dict.get(self.order, "url")
+        order_by = order_by_dict.get(self.order, "moz_places.url")
         
         type_order_clause = ""
         if self.type_order == "bookmarks_first":
             type_order_clause = "is_bookmark DESC, "
         elif self.type_order == "history_first":
             type_order_clause = "is_bookmark ASC, "
-        else: # "mixed"
-            type_order_clause = ""
 
+        # LIMIT is passed dynamically
+        limit = self.limit if self.limit else 10
+        
+        # Optimized query structure
         query = f"""SELECT 
-            url, 
-            CASE WHEN moz_bookmarks.title <> '' 
+            moz_places.url, 
+            CASE WHEN moz_bookmarks.title IS NOT NULL AND moz_bookmarks.title <> '' 
                 THEN moz_bookmarks.title
                 ELSE moz_places.title 
             END AS label,
-            CASE WHEN moz_bookmarks.title <> '' 
+            CASE WHEN moz_bookmarks.title IS NOT NULL AND moz_bookmarks.title <> '' 
                 THEN 1
                 ELSE 0 
-            END AS is_bookmark
+            END AS is_bookmark,
+            moz_places.url_hash
             FROM moz_places
-                LEFT OUTER JOIN moz_bookmarks ON(moz_bookmarks.fk = moz_places.id)
+            LEFT OUTER JOIN moz_bookmarks ON(moz_bookmarks.fk = moz_places.id)
             WHERE {where}
             ORDER BY {type_order_clause}{order_by} DESC
-            LIMIT {self.limit};"""
+            LIMIT {limit};"""
 
-        #   Query execution
         results = []
         try:
             cursor = self.conn.cursor()
-            cursor.execute(query)
+            cursor.execute(query, params)
             rows = cursor.fetchall()
             
-            for row in rows:
-                url, label, is_bookmark = row
-                icon_path = None
+            if not rows:
+                return []
                 
-                # Fetch favicon
-                if self.temporary_favicons_location and os.path.exists(self.temporary_favicons_location):
-                    try:
-                        c2 = self.conn.cursor()
-                        c2.execute('''
-                            SELECT i.data
-                            FROM favicons.moz_pages_w_icons p
-                            JOIN favicons.moz_icons_to_pages r ON p.id = r.page_id
-                            JOIN favicons.moz_icons i ON r.icon_id = i.id
-                            WHERE p.page_url = ? AND i.data IS NOT NULL
-                            ORDER BY i.width DESC
-                            LIMIT 1
-                        ''', (url,))
-                        icon_row = c2.fetchone()
-                        if icon_row and icon_row[0]:
-                            data = icon_row[0]
-                            url_hash = hashlib.md5(url.encode('utf-8')).hexdigest()
-                            icon_path = os.path.join(self.icon_cache_dir, f"{url_hash}.png")
+            urls = [row[0] for row in rows]
+            url_hashes = [row[3] for row in rows]
+            icon_map = {}
+            
+            # Bulk fetch favicons via indexed hash lookup instead of full table scan
+            if self.temporary_favicons_location and os.path.exists(self.temporary_favicons_location):
+                hash_placeholders = ','.join('?' * len(url_hashes))
+                url_placeholders = ','.join('?' * len(urls))
+                favicon_query = f'''
+                    SELECT p.page_url, i.data, i.width
+                    FROM favicons.moz_pages_w_icons p
+                    JOIN favicons.moz_icons_to_pages r ON p.id = r.page_id
+                    JOIN favicons.moz_icons i ON r.icon_id = i.id
+                    WHERE p.page_url_hash IN ({hash_placeholders}) 
+                      AND p.page_url IN ({url_placeholders}) 
+                      AND i.data IS NOT NULL
+                    ORDER BY i.width DESC
+                '''
+                try:
+                    c2 = self.conn.cursor()
+                    c2.execute(favicon_query, url_hashes + urls)
+                    for fav_url, data, width in c2.fetchall():
+                        # Pick the first one (largest width due to ORDER BY)
+                        if fav_url not in icon_map:
+                            icon_hash = hashlib.md5(fav_url.encode('utf-8')).hexdigest()
+                            icon_path = os.path.join(self.icon_cache_dir, f"{icon_hash}.png")
                             if not os.path.exists(icon_path):
                                 with open(icon_path, 'wb') as f:
                                     f.write(data)
-                    except Exception as e:
-                        logger.error("Error fetching favicon: %s", e)
-                        
-                results.append((url, label, is_bookmark, icon_path))
+                            icon_map[fav_url] = icon_path
+                except Exception as e:
+                    logger.error(f"Error fetching favicons: {e}")
+
+            for row in rows:
+                url, label, is_bookmark, _ = row
+                results.append((url, label, is_bookmark, icon_map.get(url)))
                 
         except Exception as e:
-            logger.error("Error in query (%s) execution: %s" % (query, e))
+            logger.error(f"Error in query execution: {e}")
+            
         return results
 
     def close(self):
-        self.conn.close()
+        if self.conn:
+            self.conn.close()
+        
+        # Cleanup temporary files on exit
+        if self.temporary_db_location and os.path.exists(self.temporary_db_location):
+            try: os.remove(self.temporary_db_location)
+            except: pass
+        if self.temporary_favicons_location and os.path.exists(self.temporary_favicons_location):
+            try: os.remove(self.temporary_favicons_location)
+            except: pass

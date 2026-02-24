@@ -1,49 +1,65 @@
 {
-    "required_api_version": "^2.0.0",
-    "name": "Firefox Launcher Plus",
-    "description": "Open websites in Firefox with favicons and advanced sorting",
-    "developer_name": "Robin Strehlow, Riccardo Massidda, Herzon Palma",
-    "icon": "images/icon.png",
-    "options": {
-      "query_debounce": 0.1
+  "required_api_version": "^2.0.0",
+  "name": "Firefox Launcher Plus",
+  "description": "Open websites in Firefox with favicons and advanced sorting",
+  "developer_name": "Robin Strehlow, Riccardo Massidda, Herzon Palma",
+  "icon": "images/icon.png",
+  "options": {
+    "query_debounce": 0.1
+  },
+  "preferences": [
+    {
+      "id": "kw",
+      "type": "keyword",
+      "name": "Firefox Launcher Plus",
+      "description": "Open websites in Firefox",
+      "default_value": "ff"
     },
-    "preferences": [
-      {
-        "id": "kw",
-        "type": "keyword",
-        "name": "Firefox Launcher Plus",
-        "description": "Open websites in Firefox",
-        "default_value": "ff"
-      },
-      {
-        "id": "order",
-        "type": "select",
-        "name": "Histroy results order",
-        "default_value": "frecency",
-        "options":[
-          {"value":"frecency","text":"Firefox Frecency"},
-          {"value":"visit","text":"Visit Count"},
-          {"value":"recent","text":"Last Visit"}
-          ]
-      },  
-      {
-        "id": "limit",
-        "type": "input",
-        "name": "History results number",
-        "default_value": "5"
-      },
-      {
-        "id": "type_order",
-        "type": "select",
-        "name": "Result Type Order",
-        "default_value": "bookmarks_first",
-        "options":[
-          {"value":"bookmarks_first","text":"Bookmarks First"},
-          {"value":"history_first","text":"History First"},
-          {"value":"mixed","text":"Mixed"}
-        ]
-      }
-
-    ]
-  }
-  
+    {
+      "id": "order",
+      "type": "select",
+      "name": "History results order",
+      "default_value": "frecency",
+      "options": [
+        {
+          "value": "frecency",
+          "text": "Firefox Frecency"
+        },
+        {
+          "value": "visit",
+          "text": "Visit Count"
+        },
+        {
+          "value": "recent",
+          "text": "Last Visit"
+        }
+      ]
+    },
+    {
+      "id": "limit",
+      "type": "input",
+      "name": "History results number",
+      "default_value": "5"
+    },
+    {
+      "id": "type_order",
+      "type": "select",
+      "name": "Result Type Order",
+      "default_value": "bookmarks_first",
+      "options": [
+        {
+          "value": "bookmarks_first",
+          "text": "Bookmarks First"
+        },
+        {
+          "value": "history_first",
+          "text": "History First"
+        },
+        {
+          "value": "mixed",
+          "text": "Mixed"
+        }
+      ]
+    }
+  ]
+}
