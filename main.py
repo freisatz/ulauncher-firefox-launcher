@@ -32,10 +32,14 @@ class FirefoxExtension(Extension):
 class PreferencesEventListener(EventListener):
     def on_event(self, event: PreferencesEvent, extension: FirefoxExtension):
         #   Results Order
-        extension.database.order = event.preferences["order"]
+        extension.database.order = event.preferences.get("order", "frecency")
+        
+        #   Type Order
+        extension.database.type_order = event.preferences.get("type_order", "bookmarks_first")
+        
         #   Results Number
         try:
-            n = int(event.preferences["limit"])
+            n = int(event.preferences.get("limit", "10"))
         except:
             n = 10
         extension.database.limit = n
@@ -46,6 +50,8 @@ class PreferencesUpdateEventListener(EventListener):
         #   Results Order
         if event.id == "order":
             extension.database.order = event.new_value
+        elif event.id == "type_order":
+            extension.database.type_order = event.new_value
         #   Results Number
         elif event.id == "limit":
             try:
@@ -83,42 +89,38 @@ class KeywordQueryEventListener(EventListener):
         items = []
 
         #    Open website
-        desc = ""
-        action = None
         url = self._parse_url(query)
 
         if url:
-            desc = url
             action = OpenUrlAction(url)
-        else:
-            desc = "Type in a valid URL and press Enter..."
-            action = DoNothingAction()
-
-        items.append(
-            ExtensionResultItem(
-                icon="images/icon.png",
-                name="Open URL",
-                description=desc,
-                on_enter=action,
+            items.append(
+                ExtensionResultItem(
+                    icon="images/icon.png",
+                    name="Open URL",
+                    description=url,
+                    on_enter=action,
+                )
             )
-        )
 
         #   Search Firefox bookmarks and history
         results = extension.database.search(query)
 
         for link in results:
-            url = link[0]
-            title = link[1] if link[1] else url
+            item_url = link[0]
+            title = link[1] if link[1] else item_url
+            is_bookmark = link[2]
+            icon_path = link[3] if len(link) > 3 and link[3] else "images/icon.png"
 
-            if url != query:
+            if item_url != query:
+                prefix = "🔖 Bookmark" if is_bookmark else "🕒 History"
                 items.append(
                     ExtensionResultItem(
-                        icon="images/icon.png",
+                        icon=icon_path,
                         name=title,
-                        description=url,
-                        on_enter=OpenUrlAction(url),
+                        description=f"[{prefix}] {item_url}",
+                        on_enter=OpenUrlAction(item_url),
                         on_alt_enter=SetUserQueryAction(
-                            f'{extension.preferences["kw"]} {url}'
+                            f'{extension.preferences["kw"]} {item_url}'
                         ),
                     )
                 )

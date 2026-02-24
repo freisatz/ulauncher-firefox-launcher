@@ -1,8 +1,8 @@
 {
     "required_api_version": "^2.0.0",
-    "name": "Firefox Launcher",
-    "description": "Open websites in Firefox",
-    "developer_name": "Robin Strehlow, Riccardo Massidda",
+    "name": "Firefox Launcher Plus",
+    "description": "Open websites in Firefox with favicons and advanced sorting",
+    "developer_name": "Robin Strehlow, Riccardo Massidda, Herzon Palma",
     "icon": "images/icon.png",
     "options": {
       "query_debounce": 0.1
@@ -11,7 +11,7 @@
       {
         "id": "kw",
         "type": "keyword",
-        "name": "Firefox Launcher",
+        "name": "Firefox Launcher Plus",
         "description": "Open websites in Firefox",
         "default_value": "ff"
       },
@@ -31,6 +31,17 @@
         "type": "input",
         "name": "History results number",
         "default_value": "5"
+      },
+      {
+        "id": "type_order",
+        "type": "select",
+        "name": "Result Type Order",
+        "default_value": "bookmarks_first",
+        "options":[
+          {"value":"bookmarks_first","text":"Bookmarks First"},
+          {"value":"history_first","text":"History First"},
+          {"value":"mixed","text":"Mixed"}
+        ]
       }
 
     ]
